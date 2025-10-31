@@ -35,7 +35,7 @@ class CartEntropyPolicy1(nn.Module):
         super(CartEntropyPolicy1, self).__init__()
         self.device = "cuda"
 
-        hidden_dim=16
+        hidden_dim=128
 
         self.affine1 = nn.Linear(obs_dim, hidden_dim, device=self.device)
         self.middle = nn.Linear(hidden_dim, hidden_dim, device=self.device)

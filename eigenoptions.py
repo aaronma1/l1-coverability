@@ -117,6 +117,9 @@ def sr_from_transitions(transitions, gamma=0.99, disc_fn = base_utils.discretize
 
                 
 
+def l1_cov(average_occ_sa,mu,eps,c):
+    return 1 / (average_occ_sa + eps * c * mu) #since mu is uniform, this is just multiplying by a constant
+    #return mu / (average_occ_sa + c * mu)
 
 
 
@@ -156,10 +159,17 @@ def p_from_transitions(transitions, disc_fn = base_utils.discretize_state):
             p[tuple(disc_fn(sars[3]))] += 1
     return p/np.sum(p)
 
+def p_sa_from_transitions(transitions, disc_fn = base_utils.discretize_state):
+    p = np.zeros(shape=base_utils.num_sa)
+    for trajectory in transitions:
+        for sars in trajectory:
+            p[tuple(disc_fn(sars[0])) + tuple(sars[1])] += 1
+    return p/np.sum(p)
 
 
 
-def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=10, epochs=10):
+
+def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=100, epochs=10, l1_eps=0.05):
     options = []
     zero_reward = np.zeros(shape=(tuple(base_utils.num_sa)))
 
@@ -178,13 +188,13 @@ def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=10, epochs=10):
     plotlib.plot_heatmap(mu, save_path=f"out1/random_mu.png")
 
     all_transitions = transitions
+    
 
+    l1_covs = []
 
 
     for epoch in range(epochs):
-
-
-        for i in range(3):
+        for i in range(5):
             # get eigenvector and use it to learn an option
             eig = unflatten_state(eigenvectors[:, i])
             if np.dot(eigenvectors[:, i], flatten_state(mu)) > 0:
@@ -198,43 +208,47 @@ def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=10, epochs=10):
             mu = p_from_transitions(transitions)
             # plot  
             plotlib.plot_heatmap(reward, save_path=f"out1/epoch{epoch}_eigenvector{i}.png")
-            plotlib.plot_heatmap(mu, save_path=f"out1/{epoch}eigenvector{i}-visitation.png")
+            plotlib.plot_heatmap(mu, save_path=f"out1/epoch{epoch}_eigenvector{i}-visitation.png")
 
             all_transitions += transitions
 
         # after each iteration, recompute sr, eigenvectors, and eigenvalues
-        SR = sr_from_transitions(all_transitions)
-        eigenvalues, eigenvectors = np.linalg.eig(SR)
-        idx = np.argsort(-eigenvalues.real)
-        eigenvalues = np.real_if_close(eigenvalues, tol=1e5)[idx]
-        eigenvectors = np.real_if_close(eigenvectors, tol=1e5)[:, idx]
-        plotlib.plot_heatmap(p_from_transitions(all_transitions), save_path=f"out1/{epoch}_visitation.png")
-        plotlib.plot_heatmap(SR, save_path=f"out1/epoch{epoch}_sr.png")
         SR = sr_from_transitions(all_transitions)
         SR += SR.T
         eigenvalues, eigenvectors = np.linalg.eig(SR)
         idx = np.argsort(-eigenvalues.real)
         eigenvalues = np.real_if_close(eigenvalues, tol=1e5)[idx]
         eigenvectors = np.real_if_close(eigenvectors, tol=1e5)[:, idx]
+        plotlib.plot_heatmap(p_from_transitions(all_transitions), save_path=f"out1/{epoch}_visitation.png")
+        plotlib.plot_heatmap(SR, save_path=f"out1/epoch{epoch}_sr.png")
 
+        # compute l1 cov
+        c_inf = np.prod(base_utils.num_sa)
+        uniform_density_sa = np.ones(shape=(base_utils.num_sa))
+        uniform_density_sa = 1/c_inf * uniform_density_sa
+        # x = p_sa_from_transitions(all_transitions)
+        # plotlib.plot_heatmap(x.reshape(60, 20), save_path="wtf.png")
+
+        l1_cov_reward = l1_cov(
+            p_sa_from_transitions(all_transitions),
+            uniform_density_sa,
+            l1_eps,
+            c_inf  
+        )
+        l1_cov_reward = reward_shaping(l1_cov_reward) + 1
         
+        measurement_policy = CartEntropyPolicy(env, gamma, lr, base_utils.obs_dim, base_utils.action_dim )
+        measurement_policy.learn_policy(l1_cov_reward, det_initial_state=False, sa_reward=True,
+            episodes=1000, 
+            train_steps=400)
+        _, _, l1_cov_rew, _ = measurement_policy.execute(T, l1_cov_reward, num_rollouts=num_rollouts)
 
-    
+        l1_covs.append(l1_cov_rew)
+        print("l1 cov so far", l1_covs)
+        plotlib.plot_l1(l1_covs, save_path=f"out1/epoch{epoch}_l1_covs")
 
+    print("l1 coverage per epoch", l1_covs)
         
-
-
-
-
-
-
-
-
-    
-
-
-
-
 
 if __name__ == "__main__":
     # test flatten idx

@@ -55,30 +55,13 @@ def plot_heatmap(mat, xlabel="x coordinate", ylabel="Velocity [-0.7, 0.7]", titl
         plt.show()
         return None
 
+# Plot values against their index
+def plot_l1(values, save_path=None):
+    plt.plot(values, marker='o')  # automatically uses index [0, 1, 2, ...]
+    plt.xlabel("Index")
+    plt.ylabel("Value")
+    plt.title("l1 coverage")
+    plt.grid(True)
 
-def plot_transitions(P, nx, ny):
-
-    # coordinates for each "to" state
-    x_to = np.arange(ny)[None,None,:,None]  # shape (1,1,ny,1)
-    y_to = np.arange(nx)[None,None,None,:]  # shape (1,1,1,nx)
-
-    # compute expected next x,y under P
-    next_x = (P * x_to).sum(axis=(2,3))  # sum over to_x and to_y axes
-    next_y = (P * y_to).sum(axis=(2,3))
-
-    # current grid coordinates
-    x_grid, y_grid = np.meshgrid(np.arange(ny), np.arange(nx))
-
-    # displacement vectors
-    dx = next_x - x_grid
-    dy = next_y - y_grid
-
-    # plot
-    plt.figure(figsize=(7,6))
-    plt.quiver(x_grid, y_grid, dx, -dy, angles='xy', scale_units='xy', scale=1, color='tab:blue')
-    plt.gca().invert_yaxis()
-    plt.axis('equal')
-    plt.title("Transition Vector Field")
-    plt.xlabel("X (col index)")
-    plt.ylabel("Y (row index)")
-    plt.savefig("transitions.png")
+    if save_path != None:
+        plt.savefig(save_path)
