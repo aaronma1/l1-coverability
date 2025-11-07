@@ -35,3 +35,10 @@ Flags:
 Things to change in the code:
 
 - sys.path in Line 4 of collect_baseline.py. 
+
+
+Align random walks
+
+modify coverability to only care about S, 
+
+Allow for side by side comparison of phillip's code (same plots as eigenoptoins)

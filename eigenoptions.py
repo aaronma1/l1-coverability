@@ -26,6 +26,9 @@ import plotting
 
 import torch
 from torch.distributions import Normal
+
+from qlearningpolicy import QLearningAgent
+
 import random
 
 import pickle
@@ -168,15 +171,37 @@ def p_sa_from_transitions(transitions, disc_fn = base_utils.discretize_state):
 
 
 
+def average_reward_from_transitions(transitions, reward_fn, disc_fn = base_utils.discretize_state, sa_reward= True):
 
-def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=100, epochs=10, l1_eps=0.05):
+    total_reward = 0
+    for trajectory in transitions: 
+        for sars in trajectory:
+            state = sars[0]
+            action = sars[1]
+
+            state_features = copy.deepcopy(base_utils.discretize_state(state))
+            if sa_reward:
+                total_reward += reward_fn[tuple(state_features) + tuple(action)]  #reward fn is a fn of states. applied after update. 
+            else:
+                total_reward += reward_fn[tuple(state_features)]
+            del state_features
+
+
+            r
+
+    
+
+
+
+
+def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=100, epochs=10, l1_eps=1e-4):
     options = []
     zero_reward = np.zeros(shape=(tuple(base_utils.num_sa)))
 
 
     # step 0 collect random walk transitions
     rand_policy = CartEntropyPolicy1(env, gamma, lr, base_utils.obs_dim, base_utils.action_dim)
-    transitions = rand_policy.execute_random(1000, zero_reward, num_rollouts=num_rollouts,  initial_state=[]) 
+    transitions = rand_policy.execute_random(T, zero_reward, num_rollouts=num_rollouts,  initial_state=[]) 
     mu = p_from_transitions(transitions)
     SR = sr_from_transitions(transitions, gamma)
     SR += SR.T
@@ -194,24 +219,6 @@ def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=100, epochs=10, l1_eps=0
 
 
     for epoch in range(epochs):
-        for i in range(5):
-            # get eigenvector and use it to learn an option
-            eig = unflatten_state(eigenvectors[:, i])
-            if np.dot(eigenvectors[:, i], flatten_state(mu)) > 0:
-                eig = -eig
-            reward = reward_shaping(eig)
-            option = CartEntropyPolicy1(env, gamma, lr, base_utils.obs_dim, base_utils.action_dim)
-            option.learn_policy(reward, sa_reward=False)
-
-            # collect rollouts from option
-            transitions = option.execute(T, eig, sa_reward=False, num_rollouts=num_rollouts)
-            mu = p_from_transitions(transitions)
-            # plot  
-            plotlib.plot_heatmap(reward, save_path=f"out1/epoch{epoch}_eigenvector{i}.png")
-            plotlib.plot_heatmap(mu, save_path=f"out1/epoch{epoch}_eigenvector{i}-visitation.png")
-
-            all_transitions += transitions
-
         # after each iteration, recompute sr, eigenvectors, and eigenvalues
         SR = sr_from_transitions(all_transitions)
         SR += SR.T
@@ -226,8 +233,6 @@ def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=100, epochs=10, l1_eps=0
         c_inf = np.prod(base_utils.num_sa)
         uniform_density_sa = np.ones(shape=(base_utils.num_sa))
         uniform_density_sa = 1/c_inf * uniform_density_sa
-        # x = p_sa_from_transitions(all_transitions)
-        # plotlib.plot_heatmap(x.reshape(60, 20), save_path="wtf.png")
 
         l1_cov_reward = l1_cov(
             p_sa_from_transitions(all_transitions),
@@ -247,7 +252,29 @@ def rod_cycle(env, T, gamma=0.99, lr=1e-3, num_rollouts=100, epochs=10, l1_eps=0
         print("l1 cov so far", l1_covs)
         plotlib.plot_l1(l1_covs, save_path=f"out1/epoch{epoch}_l1_covs")
 
+
+        # learn eigenoptions
+        for i in range(1):
+            # get eigenvector and use it to learn an option
+            eig = unflatten_state(eigenvectors[:, i])
+            if np.dot(eigenvectors[:, i], flatten_state(mu)) > 0:
+                eig = -eig
+            reward = reward_shaping(eig)
+            option = QLearningAgent(gamma, lr)
+            option.learn_policy(env, T, 5000, reward, sa_reward=False)
+
+            # collect rollouts from option
+            transitions = option.collect_rollouts(env, T, reward, 100, sa_reward=False, true_reward=False, epsilon=0.2)
+            mu = p_from_transitions(transitions)
+            # plot  
+            plotlib.plot_heatmap(reward, save_path=f"out1/epoch{epoch}_eigenvector{i}.png")
+            plotlib.plot_heatmap(mu, save_path=f"out1/epoch{epoch}_eigenvector{i}-visitation.png")
+
+            all_transitions += transitions
+
+
     print("l1 coverage per epoch", l1_covs)
+
         
 
 if __name__ == "__main__":
@@ -260,9 +287,8 @@ if __name__ == "__main__":
     env = "MountainCarContinuous-v0"
     # Make environment.
     env = gym.make("MountainCarContinuous-v0", render_mode="rgb_array")
-    # env.seed(int(time.time())) # seed environment
 
-    rod_cycle(env, 1000,  gamma=0.99, lr=1e-3,)
+    rod_cycle(env, 200,  gamma=0.99, lr=1e-3,)
 
 
     env.close()

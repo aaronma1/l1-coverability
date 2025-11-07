@@ -67,8 +67,8 @@ def get_env():
     return ENV
 
 # Env variables for MountainCarContinuous
-nx = 20
-nv = 20
+nx = 12
+nv = 11
 mc_obs_dim = 2
 mc_action_dim = 3
  
